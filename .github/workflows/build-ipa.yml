@@ -1,0 +1,53 @@
+name: Build Unsigned IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install CocoaPods (if Podfile exists)
+        run: |
+          if [ -f "Podfile" ]; then
+            pod install
+          fi
+
+      - name: Auto-detect Project and Build App
+        run: |
+          if ls *.xcworkspace 1> /dev/null 2>&1; then
+            TARGET_FILE=$(ls -d *.xcworkspace | head -n 1)
+            FLAG="-workspace"
+          else
+            TARGET_FILE=$(ls -d *.xcodeproj | head -n 1)
+            FLAG="-project"
+          fi
+
+          SCHEME=$(xcodebuild -list $FLAG "$TARGET_FILE" | awk '/Schemes:/{getline; print; exit}' | xargs)
+          echo "Building $TARGET_FILE with scheme $SCHEME..."
+
+          xcodebuild \
+            $FLAG "$TARGET_FILE" \
+            -scheme "$SCHEME" \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package into IPA
+        run: |
+          mkdir Payload
+          cp -r build/Build/Products/Release-iphoneos/*.app Payload/
+          zip -r App.ipa Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Unsigned-IPA
+          path: App.ipa
